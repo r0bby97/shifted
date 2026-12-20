@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { baueHalm } from './halm-geo.js';
 
 const canvas = document.getElementById('bild');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -102,154 +102,10 @@ function mitWind(m) {
   return m;
 }
 
-/* ---------- Bausteine ---------- */
-const zufall = (a, b) => a + Math.random() * (b - a);
-
-// Spelze: bootförmige Schale, außen gewölbt mit Kiel, innen flach, spitz zulaufend
-function spelze(L, W, D, kiel, spitz) {
-  const g = new THREE.SphereGeometry(1, 22, 30);
-  const p = g.attributes.position, farbe = [];
-  const tonung = zufall(0.9, 1.04);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), t = (p.getY(i) + 1) / 2;
-    let w = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.78)), 0.72) * (1 - spitz * Math.pow(t, 2.5));
-    const a = Math.atan2(z, x), rippe = 1 + 0.018 * Math.sin(a * 18);
-    let nx = x * W * w * rippe, nz = z * D * w * rippe;
-    if (nz > 0) nz *= 0.28;                                         // Innenseite flach
-    else nz -= kiel * D * w * Math.pow(Math.max(0, 1 - Math.abs(x) * 2.6), 3); // Kiel auf dem Rücken
-    p.setXYZ(i, nx, t * L, nz);
-    const f = tonung * (0.42 + 0.68 * Math.pow(t, 0.55)) * (nz < 0 ? 1 : 0.7); // unten im Ährchen verschattet // Spitze heller, innen dunkler
-    farbe.push(f, f * 0.985, f * 0.95);
-  }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(farbe, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-// Röhre mit sich verjüngendem Radius entlang einer Kurve (Granne, Halm, Spindel)
-function roehre(kurve, segmente, r0, r1, rund = 6, farbe = [1, 1, 1]) {
-  const g = new THREE.TubeGeometry(kurve, segmente, 1, rund, false);
-  const p = g.attributes.position, f = [];
-  for (let i = 0; i <= segmente; i++) {
-    const t = i / segmente, m = kurve.getPointAt(t), r = typeof r0 === 'function' ? r0(t) : r0 + (r1 - r0) * t;
-    for (let j = 0; j <= rund; j++) {
-      const k = i * (rund + 1) + j;
-      p.setXYZ(k, m.x + (p.getX(k) - m.x) * r, m.y + (p.getY(k) - m.y) * r, m.z + (p.getZ(k) - m.z) * r);
-      f.push(...farbe);
-    }
-  }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(f, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-/* ---------- Ähre ---------- */
-const teile = { spelze: [], granne: [], halm: [], blatt: [] }; // Ähren-Koordinaten: Spindel entlang +y, Ährchen links/rechts in x
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
-const N = 21, AEHRE = 8.6;
-const spindel = [];
-
-for (let i = 0; i < N; i++) {
-  const s = i % 2 ? 1 : -1, u = i / (N - 1);
-  const k = (0.74 + 0.26 * Math.pow(Math.sin(Math.PI * (0.12 + 0.8 * u)), 0.5)) * zufall(0.96, 1.04); // unten und oben etwas kleiner
-  const y = 0.02 + u * (AEHRE - 1.2);
-  spindel.push(new THREE.Vector3(i < 2 ? 0 : s * 0.018, y + 0.25, 0)); // leichtes Zickzack, unten gerade aus dem Halm
-  const basis = new THREE.Matrix4().compose(V.set(s * 0.06 + zufall(-0.015, 0.015), y + zufall(-0.04, 0.04), zufall(-0.04, 0.04)), Q.setFromEuler(E.set(zufall(-0.12, 0.12), zufall(-0.25, 0.25), -s * zufall(0.2, 0.36) * (0.55 + 0.45 * Math.min(1, u * 4)))), S.set(1, 1, 1));
-
-  // Hüllspelzen außen, dann die drei Blütchen
-  const glieder = [
-    { z: -0.34, dreh: -0.3, L: 0.85, W: 0.26, D: 0.24, kiel: 0.5, granne: 0 },
-    { z: 0.34, dreh: 0.3, L: 0.85, W: 0.26, D: 0.24, kiel: 0.5, granne: 0 },
-    { z: -0.19, dreh: -0.17, L: 1.05, W: 0.29, D: 0.33, kiel: 0.22, granne: zufall(6, 8) },
-    { z: 0.19, dreh: 0.17, L: 1.05, W: 0.29, D: 0.33, kiel: 0.22, granne: zufall(6, 8) },
-    { z: 0, dreh: 0, L: 0.95, W: 0.27, D: 0.3, kiel: 0.2, granne: i > 2 ? zufall(4, 6) : 0 },
-  ];
-  for (const b of glieder) {
-    const L = b.L * k * zufall(0.92, 1.06);
-    const lokal = new THREE.Matrix4().compose(V.set(-s * 0.03, 0, b.z * k), Q.setFromEuler(E.set(b.dreh + zufall(-0.08, 0.08), (s > 0 ? -Math.PI / 2 : Math.PI / 2) + zufall(-0.15, 0.15), zufall(-0.06, 0.06), 'XYZ')), S.set(1, 1, 1));
-    const welt = basis.clone().multiply(lokal);
-    teile.spelze.push(spelze(L, b.W * k, b.D * k, b.kiel, 0.35).applyMatrix4(welt));
-    if (b.granne) {
-      // Granne aus der Spitze der Deckspelze, nach außen und oben, leicht gebogen
-      const start = new THREE.Vector3(0, L * 0.97, 0).applyMatrix4(welt);
-      const richtung = new THREE.Vector3(0, 1, 0).transformDirection(welt);
-      richtung.x += s * 0.06; richtung.z += b.z * 0.25; richtung.normalize();
-      const l = b.granne * (0.75 + 0.25 * Math.sin(Math.PI * u));
-      const seit = new THREE.Vector3(zufall(-0.6, 0.6), -zufall(0.1, 0.6), zufall(-0.6, 0.6));
-      const kurve = new THREE.CatmullRomCurve3([
-        start,
-        start.clone().addScaledVector(richtung, l * 0.35),
-        start.clone().addScaledVector(richtung, l * 0.7).addScaledVector(seit, l * 0.04),
-        start.clone().addScaledVector(richtung, l).addScaledVector(seit, l * 0.12),
-      ]);
-      const f = zufall(0.72, 1.05);
-      teile.granne.push(roehre(kurve, 24, 0.024, 0.003, 4, [f, f, f]));
-    }
-  }
-}
-// Spindel (Rhachis) im Zickzack, und der Ährenhals darunter
-
-/* ---------- Halm, Knoten, Fahnenblatt ---------- */
-// Der Halm endet in der Ähre; die Ähre nickt leicht, wie reifer Weizen
-const halmKurve = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(0, FUSS, 0), new THREE.Vector3(0.5, -30, 0.2), new THREE.Vector3(0.7, -16, 0.1),
-  new THREE.Vector3(0.45, -6, 0), new THREE.Vector3(0, 0, 0),
-]);
-// Halm und Spindel sind ein Stück: der Halm verjüngt sich stufenlos und läuft als Spindel durch die Ähre
-const ohrMatrix = new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), halmKurve.getTangentAt(1)), new THREE.Vector3(1, 1, 1));
-{
-  const LAENGE = halmKurve.getLength();
-  const ganz = new THREE.CatmullRomCurve3([...halmKurve.points, ...spindel.map(p => p.clone().applyMatrix4(ohrMatrix))], false, 'centripetal');
-  const GESAMT = ganz.getLength();
-  teile.halm.push(roehre(ganz, 320, t => {
-    const d = t * GESAMT;
-    if (d <= LAENGE) return 0.19 - 0.06 * (d / LAENGE) - 0.045 * Math.exp(-(LAENGE - d) / 1.2);
-    return 0.085 - 0.045 * (d - LAENGE) / (GESAMT - LAENGE);
-  }, 0, 16, [0.95, 0.92, 0.85]));
-}
-const KNOTEN = 0.42; // Anteil entlang des Halms
-{
-  const m = halmKurve.getPointAt(KNOTEN), t = halmKurve.getTangentAt(KNOTEN);
-  const knoten = new THREE.CylinderGeometry(0.205, 0.215, 0.7, 18, 1);
-  const f = []; for (let i = 0; i < knoten.attributes.position.count; i++) f.push(0.72, 0.62, 0.45);
-  knoten.setAttribute('color', new THREE.Float32BufferAttribute(f, 3));
-  knoten.applyQuaternion(Q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t)).translate(m.x, m.y, m.z);
-  teile.halm.push(knoten);
-
-  // Fahnenblatt: schmal, längs gefaltet, trocken eingerollt und hängend
-  const L = 22, seg = 70, quer = 9, pos = [], farbe = [], idx = [], uv = [];
-  const blattKurve = new THREE.CatmullRomCurve3([
-    m.clone(), m.clone().add(new THREE.Vector3(1.2, 3.5, 0.6)), m.clone().add(new THREE.Vector3(5, 6.5, 2.4)),
-    m.clone().add(new THREE.Vector3(10, 5.5, 4.2)), m.clone().add(new THREE.Vector3(14, 1.5, 5.4)), m.clone().add(new THREE.Vector3(16, -2.5, 5.6)),
-  ]);
-  const oben = new THREE.Vector3(0, 0, 1);
-  for (let i = 0; i <= seg; i++) {
-    const t = i / seg, c = blattKurve.getPointAt(t), T = blattKurve.getTangentAt(t);
-    const breite = 0.75 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.95)), 0.6) * (1 - 0.15 * t);
-    const dreh = t * 2.2 + 0.3 * Math.sin(t * 9);
-    const seite = new THREE.Vector3().crossVectors(T, oben).normalize().applyAxisAngle(T, dreh);
-    const normal = new THREE.Vector3().crossVectors(seite, T).normalize();
-    for (let j = 0; j <= quer; j++) {
-      const q = j / quer * 2 - 1;
-      const rollen = 0.25 + 0.5 * t;            // trockenes Blatt rollt sich zum Ende hin ein
-      const p = c.clone().addScaledVector(seite, q * breite).addScaledVector(normal, (Math.abs(q) * 0.12 + q * q * rollen) * breite);
-      pos.push(p.x, p.y, p.z); uv.push(j / quer, t);
-      const f = (0.84 + 0.12 * Math.random()) * (1 - 0.25 * Math.pow(t, 3)) * (j === quer / 2 | 0 ? 0.9 : 1);
-      farbe.push(f, f * 0.97, f * 0.9);
-    }
-  }
-  for (let i = 0; i < seg; i++) for (let j = 0; j < quer; j++) {
-    const a = i * (quer + 1) + j, b = a + quer + 1;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
-  }
-  const blatt = new THREE.BufferGeometry();
-  blatt.setIndex(idx);
-  blatt.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  blatt.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  blatt.setAttribute('color', new THREE.Float32BufferAttribute(farbe, 3));
-  blatt.computeVertexNormals();
-  teile.blatt.push(blatt);
-}
+/* ---------- Halm (Geometrie aus halm-geo.js) ---------- */
+const teile = baueHalm({ detail: 1, hoehe: -FUSS, nicken: 0.04 });
+for (const k of ['spelze', 'granne', 'halm', 'blatt']) teile[k].translate(0, FUSS, 0); // Ähre bei y = 0, wie in der Kamera eingestellt
+controls.target.set(teile.oben.x, teile.oben.y + FUSS + 4.2, teile.oben.z);
 
 /* ---------- Materialien ---------- */
 const aderSpelze = adern(false), aderLang = adern(true);
@@ -270,9 +126,8 @@ for (const k of ['spelze', 'halm', 'blatt']) mats[k].envMapIntensity = 0.45;
 mats.granne.envMapIntensity = 0.8; // Himmel nur als sanftes Fülllicht
 
 const halmGruppe = new THREE.Group();
-for (const [name, liste] of Object.entries(teile)) {
-  const geo = mergeGeometries(liste, false);
-  if (name === 'spelze' || name === 'granne') geo.applyMatrix4(ohrMatrix); // Ähre auf die Halmspitze setzen
+for (const name of ['spelze', 'granne', 'halm', 'blatt']) {
+  const geo = teile[name];
   const mesh = new THREE.Mesh(geo, mitWind(mats[name]));
   mesh.castShadow = mesh.receiveShadow = true;
   const tiefe = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
