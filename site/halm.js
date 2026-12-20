@@ -131,7 +131,7 @@ function roehre(kurve, segmente, r0, r1, rund = 6, farbe = [1, 1, 1]) {
   const g = new THREE.TubeGeometry(kurve, segmente, 1, rund, false);
   const p = g.attributes.position, f = [];
   for (let i = 0; i <= segmente; i++) {
-    const t = i / segmente, m = kurve.getPointAt(t), r = r0 + (r1 - r0) * t;
+    const t = i / segmente, m = kurve.getPointAt(t), r = typeof r0 === 'function' ? r0(t) : r0 + (r1 - r0) * t;
     for (let j = 0; j <= rund; j++) {
       const k = i * (rund + 1) + j;
       p.setXYZ(k, m.x + (p.getX(k) - m.x) * r, m.y + (p.getY(k) - m.y) * r, m.z + (p.getZ(k) - m.z) * r);
@@ -144,17 +144,17 @@ function roehre(kurve, segmente, r0, r1, rund = 6, farbe = [1, 1, 1]) {
 }
 
 /* ---------- Ähre ---------- */
-const teile = { spelze: [], granne: [], spindel: [], halm: [], blatt: [] }; // Ähren-Koordinaten: Spindel entlang +y, Ährchen links/rechts in x
+const teile = { spelze: [], granne: [], halm: [], blatt: [] }; // Ähren-Koordinaten: Spindel entlang +y, Ährchen links/rechts in x
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3();
 const N = 21, AEHRE = 8.6;
 const spindel = [];
 
 for (let i = 0; i < N; i++) {
   const s = i % 2 ? 1 : -1, u = i / (N - 1);
-  const k = (0.62 + 0.38 * Math.pow(Math.sin(Math.PI * (0.12 + 0.8 * u)), 0.5)) * zufall(0.96, 1.04); // unten und oben kleiner
-  const y = 0.2 + u * (AEHRE - 1.3);
-  spindel.push(new THREE.Vector3(s * 0.05, y, 0));
-  const basis = new THREE.Matrix4().compose(V.set(s * 0.1 + zufall(-0.02, 0.02), y + zufall(-0.04, 0.04), zufall(-0.04, 0.04)), Q.setFromEuler(E.set(zufall(-0.12, 0.12), zufall(-0.25, 0.25), -s * zufall(0.2, 0.36))), S.set(1, 1, 1));
+  const k = (0.74 + 0.26 * Math.pow(Math.sin(Math.PI * (0.12 + 0.8 * u)), 0.5)) * zufall(0.96, 1.04); // unten und oben etwas kleiner
+  const y = 0.02 + u * (AEHRE - 1.2);
+  spindel.push(new THREE.Vector3(i < 2 ? 0 : s * 0.018, y + 0.25, 0)); // leichtes Zickzack, unten gerade aus dem Halm
+  const basis = new THREE.Matrix4().compose(V.set(s * 0.06 + zufall(-0.015, 0.015), y + zufall(-0.04, 0.04), zufall(-0.04, 0.04)), Q.setFromEuler(E.set(zufall(-0.12, 0.12), zufall(-0.25, 0.25), -s * zufall(0.2, 0.36) * (0.55 + 0.45 * Math.min(1, u * 4)))), S.set(1, 1, 1));
 
   // Hüllspelzen außen, dann die drei Blütchen
   const glieder = [
@@ -188,7 +188,6 @@ for (let i = 0; i < N; i++) {
   }
 }
 // Spindel (Rhachis) im Zickzack, und der Ährenhals darunter
-teile.spindel.push(roehre(new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.4, 0), ...spindel]), 80, 0.07, 0.04, 6, [0.9, 0.86, 0.78]));
 
 /* ---------- Halm, Knoten, Fahnenblatt ---------- */
 // Der Halm endet in der Ähre; die Ähre nickt leicht, wie reifer Weizen
@@ -196,7 +195,18 @@ const halmKurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, FUSS, 0), new THREE.Vector3(0.5, -30, 0.2), new THREE.Vector3(0.7, -16, 0.1),
   new THREE.Vector3(0.45, -6, 0), new THREE.Vector3(0, 0, 0),
 ]);
-teile.halm.push(roehre(halmKurve, 160, 0.19, 0.12, 14, [1, 1, 1]));
+// Halm und Spindel sind ein Stück: der Halm verjüngt sich stufenlos und läuft als Spindel durch die Ähre
+const ohrMatrix = new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), halmKurve.getTangentAt(1)), new THREE.Vector3(1, 1, 1));
+{
+  const LAENGE = halmKurve.getLength();
+  const ganz = new THREE.CatmullRomCurve3([...halmKurve.points, ...spindel.map(p => p.clone().applyMatrix4(ohrMatrix))], false, 'centripetal');
+  const GESAMT = ganz.getLength();
+  teile.halm.push(roehre(ganz, 320, t => {
+    const d = t * GESAMT;
+    if (d <= LAENGE) return 0.19 - 0.06 * (d / LAENGE) - 0.045 * Math.exp(-(LAENGE - d) / 1.2);
+    return 0.085 - 0.045 * (d - LAENGE) / (GESAMT - LAENGE);
+  }, 0, 16, [0.95, 0.92, 0.85]));
+}
 const KNOTEN = 0.42; // Anteil entlang des Halms
 {
   const m = halmKurve.getPointAt(KNOTEN), t = halmKurve.getTangentAt(KNOTEN);
@@ -251,8 +261,7 @@ const mats = {
   granne: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#d4b26c'), vertexColors: true, roughness: 0.4,
     sheen: 0.5, sheenColor: new THREE.Color('#fff6dc'), sheenRoughness: 0.4 }),
   halm: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#cfa95e'), vertexColors: true, roughness: 0.32, clearcoat: 0.45,
-    clearcoatRoughness: 0.35, bumpMap: aderLang, bumpScale: 0.6 }),
-  get spindel() { return this.halm; },
+    clearcoatRoughness: 0.35, bumpMap: aderLang, bumpScale: 0.2 }),
   blatt: new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#cdb27e'), vertexColors: true, roughness: 0.72, bumpMap: aderLang,
     bumpScale: 1.4, sheen: 0.3, sheenColor: new THREE.Color('#fff3da'), side: THREE.DoubleSide, transmission: 0.08, thickness: 0.05 }),
 };
@@ -261,12 +270,9 @@ for (const k of ['spelze', 'halm', 'blatt']) mats[k].envMapIntensity = 0.45;
 mats.granne.envMapIntensity = 0.8; // Himmel nur als sanftes Fülllicht
 
 const halmGruppe = new THREE.Group();
-// Ähre auf die Halmspitze setzen, ausgerichtet an der Tangente
-const spitzeT = halmKurve.getTangentAt(1);
-const ohrMatrix = new THREE.Matrix4().compose(new THREE.Vector3(0, 0, 0), Q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), spitzeT), S.set(1, 1, 1));
 for (const [name, liste] of Object.entries(teile)) {
   const geo = mergeGeometries(liste, false);
-  if (name === 'spelze' || name === 'granne' || name === 'spindel') geo.applyMatrix4(ohrMatrix); // Teile der Ähre
+  if (name === 'spelze' || name === 'granne') geo.applyMatrix4(ohrMatrix); // Ähre auf die Halmspitze setzen
   const mesh = new THREE.Mesh(geo, mitWind(mats[name]));
   mesh.castShadow = mesh.receiveShadow = true;
   const tiefe = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
