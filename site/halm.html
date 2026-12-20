@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shifted – Studie: ein Weizenhalm</title>
+<meta name="claude:search" content="Materialstudie für die Shifted-Website: eine einzelne reife Weizenähre mit Grannen, Spelzen, Halm und trockenem Blatt, in 3D im Sonnenlicht gerendert. Man kann sie mit der Maus drehen und heranzoomen, sie bewegt sich leicht im Wind.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #b9d3ea; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  p { position: fixed; left: 24px; bottom: 20px; margin: 0; padding: 6px 12px; border-radius: 8px; background: rgba(250,246,240,.82);
+      font: 500 13px/1.4 "Instrument Sans", system-ui, sans-serif; color: #2a2d52; }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="bild" aria-label="Eine einzelne Weizenähre im Sonnenlicht"></canvas>
+<p>Studie: ein Halm. Ziehen zum Drehen, Scrollen zum Zoomen</p>
+<script type="module" src="halm.js"></script>
+</body>
+</html>
