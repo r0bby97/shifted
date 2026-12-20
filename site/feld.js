@@ -12,16 +12,22 @@
 
   hero.classList.add('bereit');
   if (ruhig) film.pause();
+  // Manche Einbettungen (z. B. die Claude-Vorschau) erlauben Videos nur als blob:-Adresse
+  const alsBlob = () => fetch(film.getAttribute('src')).then(r => r.blob()).then(b => { film.src = URL.createObjectURL(b); if (!ruhig) film.play().catch(() => {}); });
+  if (film.error) alsBlob(); else film.addEventListener('error', alsBlob, { once: true });
   const gl = canvas.getContext('webgl', { antialias: false });
   if (!gl) hero.classList.add('ohne-webgl'); else start();
 
   function start() {
     // Zweites Video, um eine halbe Länge versetzt: am Schleifenende blenden wir hinüber.
-    const film2 = film.cloneNode();
-    film2.removeAttribute('id');
+    const film2 = document.createElement('video');
+    Object.assign(film2, { muted: true, loop: true, playsInline: true });
     film2.style.display = 'none';
     hero.appendChild(film2);
-    const versetzen = () => { film2.currentTime = film.duration / 2; if (!ruhig) film2.play().catch(() => {}); };
+    const versetzen = () => {
+      film2.src = film.currentSrc;
+      film2.addEventListener('loadedmetadata', () => { film2.currentTime = film.duration / 2; if (!ruhig) film2.play().catch(() => {}); }, { once: true });
+    };
     if (film.readyState >= 1) versetzen(); else film.addEventListener('loadedmetadata', versetzen, { once: true });
 
     const vs = `attribute vec2 p; varying vec2 uv; void main(){ uv = p * .5 + .5; uv.y = 1. - uv.y; gl_Position = vec4(p, 0, 1); }`;
