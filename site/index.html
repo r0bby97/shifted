@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shifted – Glutenfrei leben, aber wie?!</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- shortcut: Archivo ersetzt Pragmatica (Lizenz fehlt), austauschen sobald die Hausschrift als Webfont da ist -->
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,600;0,800;1,800;1,900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --blau: #323880;       /* aus dem Heft gemessen */
+    --blau-tief: #262b66;
+    --orange: #f18624;     /* aus dem Heft gemessen */
+    --creme: #fbf4ec;
+    --tinte: #1d2150;
+    --leise: #5b5f8f;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body { font-family: Archivo, "Helvetica Neue", Arial, sans-serif; color: var(--tinte); background: var(--creme); line-height: 1.5; }
+  a { color: inherit; }
+  img { display: block; max-width: 100%; }
+
+  /* ---------- Kopf ---------- */
+  .kopf { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: 24px clamp(20px, 5vw, 64px); }
+  .kopf img { width: 120px; }
+  .kopf nav { display: flex; gap: 28px; font-weight: 600; font-size: 15px; }
+  .kopf nav a { color: #fff; text-decoration: none; opacity: .85; }
+  .kopf nav a:hover { opacity: 1; }
+  @media (max-width: 720px) { .kopf nav { display: none; } }
+
+  /* ---------- Hero: Weizenfeld ---------- */
+  .hero { position: relative; height: 100svh; min-height: 620px; background: linear-gradient(var(--blau) 50%, var(--blau-tief)); color: #fff; overflow: hidden; }
+  .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+  .hero-text { position: relative; z-index: 2; padding: clamp(110px, 16vh, 170px) clamp(20px, 5vw, 64px) 0; max-width: 820px; pointer-events: none; }
+  .hero-text > * { pointer-events: auto; }
+  .ausgabe { font-size: 14px; font-weight: 600; color: var(--orange); }
+  .hero h1 { margin-top: 14px; font-weight: 900; font-style: italic; font-size: clamp(44px, 7.4vw, 104px); line-height: .95; letter-spacing: -.02em; }
+  .hero p { margin-top: 22px; max-width: 520px; font-size: clamp(17px, 1.5vw, 19px); color: #dfe0f2; }
+  .aktionen { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .knopf { display: inline-block; padding: 14px 22px; border-radius: 999px; font-weight: 800; font-size: 16px; text-decoration: none; }
+  .knopf.voll { background: var(--orange); color: var(--tinte); }
+  .knopf.rand { border: 1.5px solid rgba(255,255,255,.55); color: #fff; }
+  .knopf:focus-visible, .brot:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
+  .hinweis { position: absolute; z-index: 2; right: clamp(20px, 5vw, 64px); bottom: 28px; font-size: 14px; color: #c9cbe8; transition: opacity .8s; }
+
+  /* ---------- Brot-Quiz ---------- */
+  .abschnitt { padding: clamp(72px, 10vw, 128px) clamp(20px, 5vw, 64px); max-width: 1240px; margin: 0 auto; }
+  .abschnitt h2 { font-weight: 900; font-style: italic; font-size: clamp(34px, 4.6vw, 60px); line-height: 1; letter-spacing: -.015em; color: var(--blau); max-width: 760px; }
+  .abschnitt .vorspann { margin-top: 18px; max-width: 600px; font-size: 18px; color: var(--leise); }
+  .brote { margin-top: 48px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .brot { position: relative; text-align: left; font: inherit; color: inherit; background: #fff; border: 1.5px solid #e9e1d6; border-radius: 18px; padding: 22px 22px 20px; cursor: pointer; min-height: 250px; display: flex; flex-direction: column; transition: transform .35s cubic-bezier(.2,.8,.2,1), border-color .3s, background .3s; }
+  .brot:hover { transform: translateY(-4px); }
+  .brot svg { width: 100%; height: 104px; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  .brot:hover svg { transform: rotate(-4deg) scale(1.04); }
+  .brot svg * { fill: none; stroke: var(--orange); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .brot h3 { margin-top: 16px; font-size: 20px; font-weight: 800; }
+  .brot .frage { margin-top: 4px; font-size: 15px; color: var(--leise); }
+  .brot .antwort { display: none; margin-top: 6px; font-size: 15px; }
+  .brot .urteil { display: inline-block; margin-top: auto; padding-top: 14px; font-weight: 800; font-size: 15px; }
+  .brot[aria-pressed="true"] .frage { display: none; }
+  .brot[aria-pressed="true"] .antwort { display: block; }
+  .brot[aria-pressed="true"][data-gluten="ja"] { background: var(--blau); border-color: var(--blau); color: #fff; }
+  .brot[aria-pressed="true"][data-gluten="ja"] .urteil { color: var(--orange); }
+  .brot[aria-pressed="true"][data-gluten="nein"] { border-color: var(--orange); }
+  .brot[aria-pressed="true"][data-gluten="nein"] .urteil { color: var(--blau); }
+  .brot .urteil::before { content: "Tippen zum Aufdecken"; color: var(--leise); font-weight: 600; }
+  .brot[aria-pressed="true"] .urteil::before { content: attr(data-urteil); color: inherit; font-weight: 800; }
+
+  /* ---------- Heft-Kapitel ---------- */
+  .heft { background: #fff; }
+  .kapitel { margin-top: 44px; list-style: none; padding: 0; border-top: 1.5px solid #e9e1d6; }
+  .kapitel li { display: grid; grid-template-columns: 64px 1fr auto; gap: 20px; align-items: baseline; padding: 22px 0; border-bottom: 1.5px solid #e9e1d6; }
+  .kapitel .nr { font-weight: 900; font-style: italic; font-size: 28px; color: var(--orange); }
+  .kapitel strong { font-size: 22px; font-weight: 800; color: var(--blau); }
+  .kapitel span { display: block; color: var(--leise); }
+  .kapitel .seite { color: var(--leise); font-size: 14px; }
+
+  /* ---------- Fuß ---------- */
+  .fuss { background: var(--blau); color: #fff; padding: 56px clamp(20px, 5vw, 64px); display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; flex-wrap: wrap; }
+  .fuss img { width: 110px; }
+  .fuss p { color: #c9cbe8; max-width: 420px; margin-top: 16px; }
+  .fuss .tier { width: 120px; }
+
+  @media (prefers-reduced-motion: reduce) { .brot, .brot svg { transition: none; } .brot:hover, .brot:hover svg { transform: none; } }
+</style>
+</head>
+<body>
+
+<header class="kopf">
+  <img src="assets/wordmark-light.png" alt="Shifted">
+  <nav aria-label="Hauptnavigation">
+    <a href="#brot">Wissen</a>
+    <a href="#heft">Das Heft</a>
+    <a href="#">Rezepte</a>
+    <a href="#">Urlaub</a>
+    <a href="#">Abo</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="hero-titel">
+    <canvas id="feld" aria-hidden="true"></canvas>
+    <div class="hero-text">
+      <div class="ausgabe">Heft Nr. 01 · Zöliakie &amp; Glutenunverträglichkeit</div>
+      <h1 id="hero-titel">Glutenfrei leben, aber wie?!</h1>
+      <p>Alltag ohne Panik: Tipps, Rezepte, Real Talk und echte Erfahrungen von jungen Menschen. Sicher essen. Frei fühlen. Du bist nicht allein.</p>
+      <div class="aktionen">
+        <a class="knopf voll" href="#heft">Heft lesen</a>
+        <a class="knopf rand" href="#">Kostenlos abonnieren</a>
+      </div>
+    </div>
+    <div class="hinweis" id="hinweis">Fahr mal durchs Feld</div>
+  </section>
+
+  <section class="abschnitt" id="brot" aria-labelledby="brot-titel">
+    <h2 id="brot-titel">Was steckt eigentlich in deinem Brot?</h2>
+    <p class="vorspann">Gluten ist ein Eiweiß aus Weizen, Roggen, Gerste und Dinkel – der „Kleber“ im Teig. Rate erst, dann tippen.</p>
+    <div class="brote">
+      <button class="brot" aria-pressed="false" data-gluten="ja" data-urteil="Enthält Gluten">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><path d="M30 86 C24 40 60 22 100 22 C140 22 176 40 170 86 Z"/><path d="M64 44 l12 14 M96 38 l12 14 M128 44 l12 14"/></svg>
+        <h3>Weizenbrot</h3>
+        <p class="frage">Der Klassiker vom Bäcker.</p>
+        <p class="antwort">Weizen ist die Hauptquelle für Gluten.</p>
+        <span class="urteil"></span>
+      </button>
+      <button class="brot" aria-pressed="false" data-gluten="ja" data-urteil="Enthält Gluten">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><path d="M44 30 C70 14 150 18 164 44 C176 70 140 92 100 90 C52 88 24 60 44 30 Z"/><path d="M70 46 h60 M66 62 h66"/></svg>
+        <h3>Dinkelkekse</h3>
+        <p class="frage">„Dinkel ist doch gesund, oder?“</p>
+        <p class="antwort">Gesund vielleicht, glutenfrei nie. Dinkel ist eine Weizenart.</p>
+        <span class="urteil"></span>
+      </button>
+      <button class="brot" aria-pressed="false" data-gluten="nein" data-urteil="Glutenfrei">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><ellipse cx="100" cy="56" rx="70" ry="34"/><ellipse cx="100" cy="56" rx="52" ry="22"/><path d="M76 50 l4 2 M104 44 l4 2 M120 60 l4 2 M88 64 l4 2"/></svg>
+        <h3>Reiswaffel</h3>
+        <p class="frage">Der Snack für unterwegs.</p>
+        <p class="antwort">Reis ist von Natur aus glutenfrei. Trotzdem: Zutatenliste checken.</p>
+        <span class="urteil"></span>
+      </button>
+      <button class="brot" aria-pressed="false" data-gluten="ja" data-urteil="Enthält Gluten">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><path d="M70 92 L76 24 H124 L130 92 Z"/><path d="M76 40 H124"/><path d="M90 30 c4 -10 16 -10 20 0"/></svg>
+        <h3>Malzbier</h3>
+        <p class="frage">Ist doch nur ein Getränk.</p>
+        <p class="antwort">Malz wird aus Gerste gemacht – und Gerste enthält Gluten.</p>
+        <span class="urteil"></span>
+      </button>
+      <button class="brot" aria-pressed="false" data-gluten="nein" data-urteil="Glutenfrei – wenn gekennzeichnet">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><path d="M34 72 C34 92 166 92 166 72"/><path d="M28 72 H172"/><path d="M60 64 c6 -10 14 -10 20 0 M90 62 c6 -12 14 -12 20 0 M120 64 c6 -10 14 -10 20 0"/></svg>
+        <h3>Haferflocken</h3>
+        <p class="frage">Basis vom Haferflockenbrot.</p>
+        <p class="antwort">Hafer geht meist, aber nur mit dem Hinweis „glutenfrei“ auf der Packung.</p>
+        <span class="urteil"></span>
+      </button>
+      <button class="brot" aria-pressed="false" data-gluten="nein" data-urteil="Glutenfrei">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><ellipse cx="100" cy="78" rx="70" ry="12"/><ellipse cx="100" cy="64" rx="64" ry="11"/><ellipse cx="100" cy="50" rx="58" ry="10"/><path d="M100 40 v-14 M92 30 l8 -6 8 6"/></svg>
+        <h3>Buchweizen-Pfannkuchen</h3>
+        <p class="frage">Weizen steht im Namen …</p>
+        <p class="antwort">… ist aber gar kein Getreide. Buchweizen ist glutenfrei.</p>
+        <span class="urteil"></span>
+      </button>
+    </div>
+  </section>
+
+  <section class="heft" id="heft" aria-labelledby="heft-titel">
+    <div class="abschnitt">
+      <h2 id="heft-titel">Heft Nr. 01 – Zöliakie verstehen</h2>
+      <p class="vorspann">Ein Thema pro Heft, von allen Seiten beleuchtet. Kostenlos, als Print und online.</p>
+      <ol class="kapitel">
+        <li><span class="nr">01</span><div><strong>Exkurs</strong><span>Was ist Gluten? Zöliakie oder Unverträglichkeit?</span></div><span class="seite">S. 8</span></li>
+        <li><span class="nr">02</span><div><strong>Medizin</strong><span>Symptome, Diagnose, Therapie</span></div><span class="seite">S. 22</span></li>
+        <li><span class="nr">03</span><div><strong>Ernährung</strong><span>Sicher kochen, Alltag, Schule</span></div><span class="seite">S. 50</span></li>
+        <li><span class="nr">04</span><div><strong>Urlaub</strong><span>Glutenfrei reisen</span></div><span class="seite">S. 70</span></li>
+        <li><span class="nr">05</span><div><strong>Interview</strong><span>Svenja, 21, über ihren Alltag</span></div><span class="seite">S. 78</span></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer class="fuss">
+  <div>
+    <img src="assets/wordmark-light.png" alt="Shifted">
+    <p>Das Magazin für junge Menschen mit Zöliakie oder Glutenunverträglichkeit. Ersetzt keine ärztliche Beratung.</p>
+  </div>
+  <img class="tier" src="assets/chamaeleon.png" alt="">
+</footer>
+
+<script>
+/* Weizenfeld: Halme wiegen sich im Wind und weichen Maus/Finger aus (Feder-Physik je Halm). */
+(() => {
+  const cv = document.getElementById('feld'), ctx = cv.getContext('2d');
+  const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const zeiger = { x: -1e4, y: -1e4, aktiv: false };
+  const SCHICHTEN = [ // Tiefe, Farbe, Dichte (px Abstand)
+    { z: .5,  farbe: 'rgba(241,134,36,.28)', abstand: 9 },
+    { z: .75, farbe: 'rgba(241,134,36,.55)', abstand: 11 },
+    { z: 1,   farbe: 'rgba(246,166,92,1)',   abstand: 14 },
+  ];
+  let W, H, halme = [];
+
+  function anlegen() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    halme = [];
+    // Spitzen bleiben unter Text und Knöpfen; auf kleinen Screens mindestens 28 % Feld
+    const textUnten = document.querySelector('.hero-text').getBoundingClientRect().bottom - cv.getBoundingClientRect().top;
+    const maxH = Math.max(H - textUnten - 30, H * 0.28);
+    for (const s of SCHICHTEN) {
+      for (let x = -20; x < W + 20; x += s.abstand * (0.6 + Math.random() * 0.8)) {
+        halme.push({ s, x, h: maxH * (0.62 + Math.random() * 0.38) * (0.8 + s.z * 0.2),
+          phase: Math.random() * 6.28, biegung: 0, v: 0, aehre: 0.16 + Math.random() * 0.06 });
+      }
+    }
+  }
+
+  function aehre(tx, ty, dx, dy, len, z) {
+    // Ähre: Körner links/rechts entlang der Spitze, dazu Grannen
+    const n = 7, k = 4.2 * z;
+    for (let i = 0; i < n; i++) {
+      const t = i / n, px = tx - dx * len * t, py = ty - dy * len * t, w = Math.atan2(dy, dx);
+      for (const seite of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(px + Math.cos(w + seite * 1.57) * k * .55, py + Math.sin(w + seite * 1.57) * k * .55, k, k * .45, w + seite * .5, 0, 6.28);
+        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px, py);
+        ctx.lineTo(px + Math.cos(w + seite * .28) * 13 * z, py + Math.sin(w + seite * .28) * 13 * z);
+        ctx.stroke();
+      }
+    }
+  }
+
+  let zuletzt = performance.now();
+  function bild(jetzt) {
+    const dt = Math.min((jetzt - zuletzt) / 16.7, 3); zuletzt = jetzt;
+    const t = jetzt / 1000;
+    ctx.clearRect(0, 0, W, H);
+    for (const s of SCHICHTEN) {
+      ctx.strokeStyle = s.farbe; ctx.lineWidth = 1.15 * s.z + .2; ctx.lineCap = 'round';
+      for (const b of halme) {
+        if (b.s !== s) continue;
+        const fussY = H + 6, spitzeY = fussY - b.h;
+        // Ziel-Biegung: weg vom Zeiger, nur wenn der Zeiger auf Höhe des Halms ist
+        let ziel = 0;
+        if (zeiger.aktiv && zeiger.y > spitzeY - 60 && zeiger.y < fussY) {
+          const dx = b.x + b.biegung - zeiger.x, r = 80 * s.z + 20;
+          const staerke = Math.exp(-(dx * dx) / (2 * r * r)) * (0.4 + 0.6 * (zeiger.y - spitzeY + 60) / (b.h + 60));
+          ziel = Math.sign(dx || 1) * staerke * 110 * s.z;
+        }
+        b.v += ((ziel - b.biegung) * 0.06 - b.v * 0.14) * dt;
+        b.biegung += b.v * dt;
+        const wind = ruhig ? 0 : (Math.sin(t * .7 + b.x * .006 + b.phase * .2) * 10 + Math.sin(t * 1.9 + b.phase) * 2.5) * s.z;
+        const aus = b.biegung + wind;
+        const tx = b.x + aus, ty = spitzeY + Math.abs(aus) * 0.18;
+        const cx = b.x + aus * 0.15, cy = fussY - b.h * 0.55;
+        ctx.beginPath(); ctx.moveTo(b.x, fussY); ctx.quadraticCurveTo(cx, cy, tx, ty); ctx.stroke();
+        let dx = tx - cx, dy = ty - cy; const l = Math.hypot(dx, dy); dx /= l; dy /= l;
+        aehre(tx, ty, dx, dy, b.h * b.aehre, s.z);
+      }
+    }
+    if (!ruhig || zeiger.aktiv || halme.some(b => Math.abs(b.v) > .01)) requestAnimationFrame(bild);
+    else laeuft = false;
+  }
+
+  let laeuft = false;
+  const start = () => { if (!laeuft) { laeuft = true; zuletzt = performance.now(); requestAnimationFrame(bild); } };
+  const hinweis = document.getElementById('hinweis');
+  const hero = cv.parentElement;
+  hero.addEventListener('pointermove', e => {
+    const r = cv.getBoundingClientRect();
+    zeiger.x = e.clientX - r.left; zeiger.y = e.clientY - r.top; zeiger.aktiv = true;
+    hinweis.style.opacity = 0; start();
+  });
+  hero.addEventListener('pointerleave', () => { zeiger.aktiv = false; });
+  hero.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') zeiger.aktiv = false; });
+  addEventListener('resize', () => { anlegen(); start(); });
+  anlegen(); start();
+})();
+
+/* Brot-Quiz: Karte aufdecken / wieder zudecken */
+document.querySelectorAll('.brot').forEach(b => b.addEventListener('click', () =>
+  b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true')));
+</script>
+</body>
+</html>
