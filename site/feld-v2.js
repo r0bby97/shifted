@@ -1,5 +1,5 @@
 // Weizenfeld im Abendlicht (three.js). Halme wiegen sich im Wind und weichen dem Zeiger aus.
-import * as THREE from 'three';
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 const hero = document.querySelector('.hero');
 const canvas = document.getElementById('feld');

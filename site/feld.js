@@ -1,280 +1,132 @@
-// Weizenfeld am Mittag (three.js). Halme wiegen sich im Wind und weichen dem Zeiger aus.
-// Bewusst klein gehalten: wenige tausend Halme, einfache Geometrie, damit es auch auf Laptops flüssig läuft.
-import * as THREE from 'three';
-
-const hero = document.querySelector('.hero');
-const canvas = document.getElementById('feld');
-const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const klein = matchMedia('(max-width: 720px)').matches;
-
-let renderer;
-try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-} catch (e) {
-  hero.classList.add('ohne-webgl'); // CSS-Himmel bleibt stehen
-  throw e;
-}
-let pixel = Math.min(devicePixelRatio || 1, 1.5);
-renderer.setPixelRatio(pixel);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1;
-
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 900);
-camera.position.set(0, 1.25, 3.2);
-camera.lookAt(0, 2.4, -30); // Horizont unten, viel Himmel für den Text
-
-const SONNE = new THREE.Vector3(-0.35, 0.82, 0.45).normalize(); // hoch, schräg hinter uns
-const sonne = { value: SONNE };
-const zeit = { value: 0 };
-const DUNST = new THREE.Color(0.78, 0.86, 0.95);
-const FELD_ENDE = 7.5;    // m vor der Kamera: dahinter Wiese, dann Bäume
-const KAMERA_Z = camera.position.z;
-
-/* ---------- gemeinsames GLSL ---------- */
-const RAUSCHEN = /* glsl */`
-  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float noise(vec2 p){
-    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
-  }
-  float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++){ s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
-`;
-const AUSGABE = /* glsl */`
-  gl_FragColor = vec4(pow(max(c, 0.0), vec3(2.2)), 1.0); // Farben sind in sRGB gedacht
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-`;
-
-/* ---------- Himmel mit Baumreihe ---------- */
-scene.add(new THREE.Mesh(
-  new THREE.SphereGeometry(500, 32, 16),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false,
-    uniforms: { uDunst: { value: DUNST } },
-    vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: RAUSCHEN + /* glsl */`
-      uniform vec3 uDunst; varying vec3 vDir;
-      void main(){
-        vec3 d = normalize(vDir); float y = d.y;
-        vec3 c = mix(uDunst, vec3(0.42, 0.64, 0.92), smoothstep(0.0, 0.25, y));
-        c = mix(c, vec3(0.20, 0.44, 0.84), smoothstep(0.2, 0.75, y));
-        // Baumreihe hinter der Wiese, leicht im Dunst
-        float w = atan(d.x, -d.z);
-        // Kronen: grobe Wellen plus kleine Buckel, darunter dunklere Stämme-Zone
-        float h = 0.014 + 0.014 * fbm(vec2(w * 6.0, 2.0)) + 0.007 * noise(vec2(w * 55.0, 5.0)) + 0.003 * noise(vec2(w * 180.0, 9.0));
-        float baum = 1.0 - smoothstep(h - 0.0012, h, y);
-        float laub = fbm(vec2(w * 220.0, y * 900.0));
-        vec3 gruen = mix(vec3(0.16, 0.25, 0.14), vec3(0.36, 0.47, 0.28), laub) * mix(0.75, 1.1, smoothstep(0.0, h, y));
-        c = mix(c, mix(gruen, uDunst, 0.35), baum);
-        if (y < 0.0) c = mix(gruen, vec3(0.40, 0.50, 0.26), 0.5);
-        ${AUSGABE}
-      }`,
-  })
-));
-
-/* ---------- Boden: Erde im Feld, Wiese dahinter ---------- */
+// Echtes Weizenfeld-Video (Pexels, Kmeel.com) als WebGL-Textur.
+// Wo der Zeiger durchfährt, werden die Halme im Bild zur Seite gedrückt und richten sich wieder auf.
+// Ohne WebGL läuft einfach das Video.
 {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.ShaderMaterial({
-    uniforms: { uSonne: sonne, uDunst: { value: DUNST } },
-    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: RAUSCHEN + /* glsl */`
-      uniform vec3 uDunst; varying vec3 vW;
+  const hero = document.querySelector('.hero');
+  const film = document.getElementById('film');
+  const canvas = document.getElementById('feld');
+  const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const KANTE = 0.47;      // Oberkante der Ähren im Video (0 = oben, 1 = unten)
+  const LOOP_BLENDE = 0.8; // s Überblendung am Schleifenende, damit kein Sprung sichtbar ist
+  const SPUREN = 12;
+
+  hero.classList.add('bereit');
+  if (ruhig) film.pause();
+  const gl = canvas.getContext('webgl', { antialias: false });
+  if (!gl) hero.classList.add('ohne-webgl'); else start();
+
+  function start() {
+    // Zweites Video, um eine halbe Länge versetzt: am Schleifenende blenden wir hinüber.
+    const film2 = film.cloneNode();
+    film2.removeAttribute('id');
+    film2.style.display = 'none';
+    hero.appendChild(film2);
+    const versetzen = () => { film2.currentTime = film.duration / 2; if (!ruhig) film2.play().catch(() => {}); };
+    if (film.readyState >= 1) versetzen(); else film.addEventListener('loadedmetadata', versetzen, { once: true });
+
+    const vs = `attribute vec2 p; varying vec2 uv; void main(){ uv = p * .5 + .5; uv.y = 1. - uv.y; gl_Position = vec4(p, 0, 1); }`;
+    const fs = `precision highp float;
+      varying vec2 uv;
+      uniform sampler2D a, b;
+      uniform float mischung, kante, seite;
+      uniform vec2 skala;            // object-fit: cover
+      uniform vec4 spur[${SPUREN}];  // x, y im Video, Stärke, Zugrichtung
       void main(){
-        float dist = length(vW - cameraPosition);
-        float n = fbm(vW.xz * 1.7);
-        float rand = ${(KAMERA_Z - FELD_ENDE).toFixed(2)} + (noise(vW.xz * vec2(0.6, 0.0)) - 0.5) * 0.8;
-        vec3 erde = vec3(0.30, 0.24, 0.14) * (0.7 + 0.5 * n);
-        vec3 wiese = mix(vec3(0.36, 0.48, 0.20), vec3(0.50, 0.60, 0.28), n);
-        vec3 c = mix(erde, wiese, smoothstep(0.3, -0.3, vW.z - rand));
-        c = mix(c, uDunst, 1.0 - exp(-dist * 0.012));
-        ${AUSGABE}
-      }`,
-  }));
-  m.rotation.x = -Math.PI / 2;
-  scene.add(m);
-}
+        vec2 t = (uv - .5) * skala + .5;
+        // Halme sind unten verwurzelt: oben an den Ähren biegen sie am meisten
+        float tiefe = clamp((t.y - kante + .03) / (1. - kante), 0., 1.);
+        float biege = smoothstep(0., .08, tiefe) * pow(1. - tiefe, .7);
+        vec2 aus = vec2(0.);
+        for (int i = 0; i < ${SPUREN}; i++){
+          vec4 q = spur[i];
+          vec2 d = (t - q.xy) * vec2(seite, 1.);
+          float r = exp(-dot(d, d) / .010) * q.z;
+          aus.x += sign(d.x) * r * .08;   // zur Seite drücken
+          aus.x += q.w * r * .03;          // etwas in Zugrichtung mitnehmen
+          aus.y -= r * .02;               // Ähren neigen sich
+        }
+        vec2 s = t - aus * biege;
+        gl_FragColor = vec4(mix(texture2D(a, s).rgb, texture2D(b, s).rgb, mischung), 1.);
+      }`;
+    const sh = (typ, src) => { const s = gl.createShader(typ); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(prog, 0, 'p');
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const u = n => gl.getUniformLocation(prog, n);
 
-/* ---------- ein Halm als Geometrie (Höhe ≈ 1) ---------- */
-function halmGeometrie() {
-  const teile = [];
-  const stiel = new THREE.CylinderGeometry(0.0035, 0.006, 0.80, 3, 4, true);
-  stiel.translate(0, 0.40, 0);
-  teile.push([stiel, 0]);
+    const tex = (einheit) => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + einheit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      return t;
+    };
+    const texA = tex(0), texB = tex(1);
+    gl.uniform1i(u('a'), 0); gl.uniform1i(u('b'), 1);
+    gl.uniform1f(u('kante'), KANTE);
 
-  const profil = [];
-  for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
-    const r = 0.012 * Math.pow(Math.sin(Math.PI * (0.12 + 0.88 * t)), 0.6) * (0.6 + 0.4 * Math.abs(Math.sin(t * Math.PI * 7)));
-    profil.push(new THREE.Vector2(Math.max(r, 0.002), 0.78 + t * 0.2));
-  }
-  const aehre = new THREE.LatheGeometry(profil, 6);
-  aehre.scale(1, 1, 0.55); // Ähren sind flach
-  teile.push([aehre, 1]);
-
-  const m = new THREE.Matrix4();
-  for (let i = 0; i < 10; i++) {
-    const t = i / 10, laenge = 0.07 + 0.06 * t, seite = i % 2 ? 1 : -1;
-    const granne = new THREE.PlaneGeometry(0.0018, laenge);
-    granne.translate(0, laenge / 2, 0);
-    granne.applyMatrix4(m.makeRotationZ(-seite * (0.25 + 0.15 * (1 - t))));
-    granne.applyMatrix4(m.makeRotationY(Math.random() * Math.PI));
-    granne.translate(seite * 0.008, 0.80 + t * 0.18, 0);
-    teile.push([granne, 2]);
-  }
-
-  // indiziert zusammenführen: jeder Eckpunkt wird nur einmal im Vertex-Shader gerechnet
-  const pos = [], nor = [], hoehe = [], teil = [], index = [];
-  for (const [g, art] of teile) {
-    const P = g.attributes.position.array, N = g.attributes.normal.array, start = pos.length / 3;
-    for (let i = 0; i < P.length; i += 3) {
-      pos.push(P[i], P[i + 1], P[i + 2]); nor.push(N[i], N[i + 1], N[i + 2]);
-      hoehe.push(P[i + 1]); teil.push(art);
+    function skala() { // wie object-fit: cover
+      const ba = canvas.clientWidth / canvas.clientHeight, va = (film.videoWidth || 16) / (film.videoHeight || 9);
+      return ba > va ? [1, va / ba] : [ba / va, 1];
     }
-    for (const k of g.index.array) index.push(start + k);
+
+    const spur = new Float32Array(SPUREN * 4);
+    let letzt = null;
+    hero.addEventListener('pointermove', (e) => {
+      const r = canvas.getBoundingClientRect(), [sx, sy] = skala();
+      const x = ((e.clientX - r.left) / r.width - .5) * sx + .5, y = ((e.clientY - r.top) / r.height - .5) * sy + .5;
+      if (y < KANTE - .05) { letzt = null; return; } // im Himmel passiert nichts
+      if (letzt && Math.hypot(x - letzt[0], y - letzt[1]) < .015) { spur[2] = Math.min(spur[2] + .05, 1); return; }
+      const richtung = letzt ? Math.sign(x - letzt[0]) : 0;
+      spur.copyWithin(4, 0, (SPUREN - 1) * 4);
+      spur.set([x, y, 1, richtung], 0);
+      letzt = [x, y];
+    });
+    hero.addEventListener('pointerleave', () => { letzt = null; });
+
+    function groesse() {
+      const d = Math.min(devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(canvas.clientWidth * d);
+      canvas.height = Math.round(canvas.clientHeight * d);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    addEventListener('resize', groesse);
+    groesse();
+
+    let sichtbar = true, vorher = performance.now(), laeuft = false;
+    new IntersectionObserver(([e]) => { sichtbar = e.isIntersecting; }).observe(hero);
+    const lade = (t, v) => {
+      if (v.readyState < 2) return false;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+      return true;
+    };
+
+    function bild(jetzt) {
+      requestAnimationFrame(bild);
+      const dt = Math.min((jetzt - vorher) / 1000, .05); vorher = jetzt;
+      if (!sichtbar) return;
+      for (let i = 0; i < SPUREN; i++) spur[i * 4 + 2] *= Math.pow(.4, dt); // Halme richten sich in ~2 s auf
+      gl.activeTexture(gl.TEXTURE0); if (!lade(texA, film)) return;
+      gl.activeTexture(gl.TEXTURE1); const okB = lade(texB, film2);
+      if (!laeuft) { laeuft = true; hero.classList.add('webgl'); }
+      // Am Schleifenende (und kurz danach) zeigt das versetzte zweite Video
+      const t1 = film.currentTime, rest = film.duration - t1;
+      const m = !okB || ruhig ? 0 : rest < LOOP_BLENDE ? 1 - rest / LOOP_BLENDE : t1 < LOOP_BLENDE ? 1 - t1 / LOOP_BLENDE : 0;
+      const [sx, sy] = skala();
+      gl.uniform1f(u('mischung'), m);
+      gl.uniform2f(u('skala'), sx, sy);
+      gl.uniform1f(u('seite'), (film.videoWidth || 16) / (film.videoHeight || 9));
+      gl.uniform4fv(u('spur'), spur);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    requestAnimationFrame(bild);
   }
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.setIndex(index);
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('h', new THREE.Float32BufferAttribute(hoehe, 1));
-  geo.setAttribute('teil', new THREE.Float32BufferAttribute(teil, 1));
-  return geo;
 }
-
-/* ---------- Feld verteilen: ein Stück Feld mit Rand, nicht bis zum Horizont ---------- */
-const ANZAHL = klein ? 1400 : 3000;
-const SEITEN = Math.max(innerWidth / innerHeight, 0.5); // Seitenverhältnis beim Laden
-const geo = halmGeometrie();
-const ort = new Float32Array(ANZAHL * 3), zufall = new Float32Array(ANZAHL * 4);
-for (let i = 0; i < ANZAHL; i++) {
-  const d = 1.0 * Math.pow(FELD_ENDE / 1.0, Math.random()); // vorne dichter
-  const breite = d * Math.tan(THREE.MathUtils.degToRad(20)) * SEITEN * 1.2 + 0.4; // nur so breit wie sichtbar
-  ort[i * 3] = (Math.random() * 2 - 1) * breite;
-  ort[i * 3 + 1] = KAMERA_Z - d;
-  ort[i * 3 + 2] = 0.85 + Math.random() * 0.3; // Höhe
-  zufall.set([Math.random() * Math.PI * 2, Math.random(), Math.random() * 2 - 1, Math.random() * 2 - 1], i * 4);
-}
-geo.setAttribute('iOrt', new THREE.InstancedBufferAttribute(ort, 3));
-geo.setAttribute('iZufall', new THREE.InstancedBufferAttribute(zufall, 4));
-geo.instanceCount = ANZAHL;
-
-const SPUREN = 8;
-const spur = Array.from({ length: SPUREN }, () => new THREE.Vector4(0, 0, -999, 0));
-const halmMat = new THREE.ShaderMaterial({
-  side: THREE.DoubleSide,
-  uniforms: { uZeit: zeit, uSonne: sonne, uDunst: { value: DUNST }, uSpur: { value: spur }, uWind: { value: new THREE.Vector2(0.75, -0.3) } },
-  vertexShader: RAUSCHEN + /* glsl */`
-    attribute float h, teil; attribute vec3 iOrt; attribute vec4 iZufall;
-    uniform float uZeit; uniform vec2 uWind; uniform vec4 uSpur[${SPUREN}];
-    varying float vH, vTeil, vNebel, vZ; varying vec3 vN, vW, vLokal;
-    void main(){
-      vLokal = position;
-      float c = cos(iZufall.x), s = sin(iZufall.x);
-      mat2 dreh = mat2(c, -s, s, c);
-      vec3 p = position; p.y *= iOrt.z; p.xz = dreh * p.xz;
-      vec3 n = normal; n.xz = dreh * n.xz;
-      vec2 fuss = iOrt.xy;
-      float biege = h * h;
-
-      // Wind: langsame Böen, die übers Feld laufen, plus leichtes Zittern
-      vec2 wp = fuss * 0.25 + uZeit * vec2(0.32, 0.10);
-      float boe = noise(wp) * 0.65 + noise(wp * 2.3 + 7.0) * 0.35;
-      vec2 aus = uWind * (boe - 0.32) * 0.36
-               + vec2(sin(uZeit * 2.3 + iZufall.y * 40.0), cos(uZeit * 1.9 + iZufall.y * 25.0)) * 0.012
-               + iZufall.zw * 0.07;
-
-      // Zeiger: Halme werden weggedrückt, die Spur klingt langsam ab
-      for (int i = 0; i < ${SPUREN}; i++){
-        vec4 q = uSpur[i];
-        vec2 d = fuss - q.xy; float l = length(d) + 1e-4;
-        aus += d / l * exp(-l * l / 0.35) * q.w * 0.9;
-      }
-      float L = length(aus); if (L > 1.0) aus *= 1.0 / L;
-
-      vec3 w = vec3(fuss.x, 0.0, fuss.y) + p;
-      w.xz += aus * biege * iOrt.z;
-      w.y  -= dot(aus, aus) * biege * 0.42 * iOrt.z;
-      n.xz -= aus * 0.6 * step(0.5, teil);
-
-      vW = w; vN = n; vH = h; vTeil = teil; vZ = iZufall.y;
-      vNebel = 1.0 - exp(-length(w - cameraPosition) * 0.012);
-      gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
-    }`,
-  fragmentShader: /* glsl */`
-    uniform vec3 uSonne, uDunst;
-    varying float vH, vTeil, vNebel, vZ; varying vec3 vN, vW, vLokal;
-    void main(){
-      vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
-      vec3 V = normalize(cameraPosition - vW);
-      vec3 stiel = mix(vec3(0.46, 0.44, 0.22), vec3(0.80, 0.68, 0.40), smoothstep(0.1, 0.7, vH));
-      vec3 aehre = mix(vec3(0.82, 0.62, 0.28), vec3(0.92, 0.76, 0.42), vZ);
-      // Körnchen: versetzte Reihen, feine Fugen dazwischen
-      float t = (vLokal.y - 0.78) / 0.2, seite = step(0.0, vLokal.x);
-      float korn = pow(abs(sin(t * 22.0 - abs(vLokal.x) * 90.0 + seite * 1.57)), 0.5);
-      aehre *= mix(0.72, 1.04, korn);
-      vec3 alb = vTeil < 0.5 ? stiel : (vTeil < 1.5 ? aehre : vec3(0.95, 0.86, 0.60));
-      float diffus = max(dot(N, uSonne) * 0.6 + 0.4, 0.0);
-      float glanz = pow(max(dot(reflect(-uSonne, N), V), 0.0), 18.0) * 0.25;
-      vec3 c = alb * (vec3(0.50, 0.58, 0.72) * 0.32 + vec3(1.0, 0.95, 0.85) * diffus * 0.95) + glanz;
-      c *= mix(0.22, 1.0, smoothstep(0.0, 0.65, vH));               // unten im Feld ist es schattig
-      c = mix(c, uDunst, vNebel);
-      ${AUSGABE}
-    }`,
-});
-const feld = new THREE.Mesh(geo, halmMat);
-feld.frustumCulled = false;
-scene.add(feld);
-
-/* ---------- Zeiger ---------- */
-const strahl = new THREE.Raycaster(), ndc = new THREE.Vector2(), treffer = new THREE.Vector3();
-const ebeneAehren = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.9);
-hero.addEventListener('pointermove', (e) => {
-  const r = canvas.getBoundingClientRect();
-  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  strahl.setFromCamera(ndc, camera);
-  if (!strahl.ray.intersectPlane(ebeneAehren, treffer) || treffer.distanceTo(camera.position) > 12) return;
-  if (Math.hypot(treffer.x - spur[0].x, treffer.z - spur[0].y) < 0.08) {
-    spur[0].w = Math.min(spur[0].w + 0.05, 1);
-    return;
-  }
-  for (let i = SPUREN - 1; i > 0; i--) spur[i].copy(spur[i - 1]);
-  spur[0].set(treffer.x, treffer.z, 0, 1);
-});
-
-/* ---------- Größe, Schleife ---------- */
-function groesse() {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-}
-addEventListener('resize', groesse);
-groesse();
-
-let sichtbar = true;
-new IntersectionObserver(([e]) => { sichtbar = e.isIntersecting; }).observe(hero);
-
-const uhr = new THREE.Clock();
-let bilder = 0, messStart = 0, stufe = 0;
-renderer.setAnimationLoop(() => {
-  if (!sichtbar) { uhr.getDelta(); return; }
-  const dt = Math.min(uhr.getDelta(), 0.05);
-  zeit.value += dt * (ruhig ? 0.15 : 1);
-  for (const q of spur) q.w *= Math.pow(0.45, dt); // Halme richten sich in ~2 s wieder auf
-  renderer.render(scene, camera);
-
-  // Zu langsam? Erst weniger Pixel, dann weniger Halme.
-  bilder++;
-  if (bilder === 30) messStart = performance.now(); // Shader-Kompilieren nicht mitzählen
-  if (bilder === 120 && stufe < 2) {
-    const fps = 90000 / (performance.now() - messStart);
-    if (fps < 45) {
-      if (stufe === 0) { pixel = 1; renderer.setPixelRatio(1); groesse(); }
-      else geo.instanceCount = Math.floor(ANZAHL / 2);
-      stufe++;
-      bilder = 0;
-    } else stufe = 2;
-  }
-});
-hero.classList.add('bereit');
